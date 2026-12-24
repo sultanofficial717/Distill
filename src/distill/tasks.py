@@ -30,6 +30,7 @@ EMBED_MODEL = "minishlab/potion-base-8M"
 # commit message", not "write tests for the commit message parser".
 _p = r"^(?:please\s+|pls\s+|can you\s+|could you\s+)?"
 _verb = r"(?:write|generate|create|draft|suggest|give me|propose)"
+_add = r"(?:add|write|generate|create)\s+(?:(?:a|the|some|missing)\s+)*"
 _adj = r"(?:(?:good|short|concise|clear|better|conventional|one-line|brief|detailed)\s+)*"
 _art = r"(?:(?:a|an|the|me a|me an)\s+)?"
 # A request for a parser (etc.) is about writing software, not drafting the artifact.
@@ -37,10 +38,13 @@ _not_tool = r"(?![^\S\r\n]+(?:parser|validator|linter|generator)s?\b)"
 DETECTORS = {
     "commit-message": rf"{_p}(?:{_verb}\s+{_art}{_adj}commit (?:message|msg)\b{_not_tool}"
     r"|commit message (?:for|from)\b)",
-    "pr-description": rf"{_p}{_verb}\s+{_art}{_adj}(?:pr|pull request) (?:description|body|summary)\b",
+    "pr-description": rf"{_p}{_verb}\s+{_art}{_adj}(?:pr|pull request) (?:description|body|summary)\b{_not_tool}",
     "changelog": rf"{_p}{_verb}\s+{_art}{_adj}changelog entr(?:y|ies)\b{_not_tool}",
-    "docstring": rf"{_p}(?:add|write|generate)\s+(?:(?:a|the|some|missing)\s+)?{_adj}docstrings?\b",
-    "unit-test": rf"{_p}(?:write|add|generate|create)\s+(?:(?:a|some|the)\s+)?(?:(?:unit|pytest|jest)\s+)?tests? for\b",
+    "release-notes": rf"{_p}{_verb}\s+{_art}{_adj}release notes\b{_not_tool}",
+    "docstring": rf"{_p}{_add}{_adj}(?:(?:Python|Google-style)\s+)?docstrings?\b{_not_tool}",
+    "type-hints": rf"{_p}{_add}{_adj}(?:return\s+)?type (?:hints?|annotations?)\b{_not_tool}",
+    "unit-test": rf"{_p}(?:write|add|generate|create)\s+(?:(?:a|some|the)\s+)?"
+    r"(?:(?:unit|pytest|jest|vitest)\s+)?tests?\s+(?:for|covering|that covers|to cover)\b",
     "lint-fix": rf"{_p}fix\s+(?:(?:the|these|all|this|remaining)\s+)*"
     r"(?:lint|linter|ruff|eslint|flake8|mypy|pyright|tsc|type) (?:errors?|warnings?|issues?)\b",
     "explain": rf"{_p}(?:explain|summari[sz]e)\b|{_p}what does (?:this|the following) (?:code|function|file|snippet)\b",
@@ -108,7 +112,11 @@ def _norm(v: np.ndarray) -> np.ndarray:
 
 
 def task_id(db: sqlite3.Connection, tkey: str, name: str, detector: str) -> int:
-    row = db.execute("select id from tasks where key = ?", (tkey,)).fetchone()
+    # by name too: someone may have renamed a cluster to this before it was built in. Theirs stays,
+    # with its captures and its model, and gets the new requests
+    row = db.execute(
+        "select id from tasks where key = ? or name = ? order by key = ? desc", (tkey, name, tkey)
+    ).fetchone()
     if row:
         return row[0]
     return db.execute(

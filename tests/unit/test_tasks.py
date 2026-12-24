@@ -5,7 +5,7 @@ import pytest
 from typer.testing import CliRunner
 
 import distill
-from distill import config, store, tasks
+from distill import checks, config, store, tasks
 from distill.cli import app
 
 
@@ -24,13 +24,40 @@ LABELLED = [
     ("Write a changelog entry for this", "changelog"),
     ("Could you draft a brief changelog entry for the fix?", "changelog"),
     ("Generate the changelog entries from these commits", "changelog"),
+    ("Write release notes for v1.2", "release-notes"),
+    ("Draft the release notes from these commits", "release-notes"),
+    ("Create docstrings for this function", "docstring"),
+    ("Add Python docstrings to this module", "docstring"),
+    ("Add Google-style docstrings to foo.py", "docstring"),
+    ("Add the missing docstrings", "docstring"),
+    ("Write a Google-style docstring linter", None),
     ("Add docstrings to every public function in utils.py", "docstring"),
     ("write a docstring for this function", "docstring"),
     ("Write unit tests for parse_date", "unit-test"),
     ("add tests for the retry helper", "unit-test"),
+    ("Write vitest tests for the slug helper", "unit-test"),
+    ("Write a unit test that covers the empty cart", "unit-test"),
+    ("Add tests covering the retry path", "unit-test"),
+    ("Add tests to cover the missing file case", "unit-test"),
+    ("Add tests to CI", None),
+    ("Write a test cover page", None),
     ("Fix the mypy errors in models.py", "lint-fix"),
     ("fix these eslint warnings", "lint-fix"),
     ("Fix the type errors reported by pyright", "lint-fix"),
+    ("Add return type hints to these functions", "type-hints"),
+    ("Add the missing type annotations in models.py", "type-hints"),
+    ("Create a type annotation parser", None),
+    ("Create the missing return type hints", "type-hints"),
+    ("Add type hints to this function", "type-hints"),
+    ("Add type annotations to utils.py", "type-hints"),
+    ("Please add missing type hints to this code", "type-hints"),
+    ("Could you write a type annotation for this parameter?", "type-hints"),
+    ("Fix the type errors", "lint-fix"),
+    ("Explain type hints", "explain"),
+    ("Write tests for the type hints parser", "unit-test"),
+    ("Add a type annotation parser", None),
+    ("Add a type hints generator", None),
+    ("Don't add type hints here", None),
     ("Explain this regex", "explain"),
     ("What does this function do?", "explain"),
     ("Summarize the following file", "explain"),
@@ -53,6 +80,12 @@ LABELLED = [
     ("Create a commit message validator", None),
     ("Write a changelog entry generator", None),
     ("Write a commit message linter", None),
+    ("Write a docstring linter in Python", None),
+    ("Generate a docstring validator", None),
+    ("Write a PR description generator", None),
+    ("Create a pull request summary parser", None),
+    ("Write a release notes generator", None),
+    ("Check the release notes for typos", None),
     ("Write a commit message for the parser fix", "commit-message"),
     ("Don't write a commit message, just stage it", None),
     ("never add docstrings here", None),
@@ -67,6 +100,14 @@ LABELLED = [
 @pytest.mark.parametrize(("text", "want"), LABELLED)
 def test_detectors(text, want):
     assert tasks.detect(anth(text)) == want
+
+
+def test_type_hints_route_enables_code_parse_check():
+    result = tasks.route(
+        anth("Add type hints to this function"), {"content": [{"type": "text", "text": "ok"}]}
+    )
+    assert result == ("builtin:type-hints", "type-hints")
+    assert result[1] in checks.CODE_TASKS
 
 
 def test_detector_ignores_system_reminders():
@@ -356,6 +397,16 @@ def test_cluster_cant_take_builtin_name(db):
     tasks.group(db, 0.15, fake_embed)
     with pytest.raises(ValueError, match="reserved"):
         tasks.rename(db, "cluster-1", "commit-message")
+
+
+def test_name_taken_before_it_was_built_in(db):
+    mine = add(db, anth("<session>x</session>", system="You are naming a coding session"))
+    tasks.group(db, 0.15, fake_embed)
+    with db:
+        db.execute("update tasks set name = 'release-notes'")  # what rename allowed back then
+    new = add(db, anth("Write release notes for v1.2"))
+    tasks.group(db, 0.15, fake_embed)
+    assert names(db) == {mine: "release-notes", new: "release-notes"}
 
 
 def test_group_survives_concurrent_changes(db, tmp_path):
